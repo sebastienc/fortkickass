@@ -1,34 +1,49 @@
 ---
-# Name of your GitHub Actions workflow.
 name: Build and publish to GitHub Pages
 
-# Specifies to run this workflow whenever a push is made (commits are
-# added) to the branch named `jekyll`.
+# Pushes to master build and publish the blog. Pull requests only build it,
+# so a broken build shows up before the merge.
 on:
   push:
-    branches:
-      # Change this to the branch where you keep your Jekyll code.
-      - master
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
 
-# Define a job named `build-and-publish` in your workflow.
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
-  build-and-publish:
-    runs-on: ubuntu-latest # This job uses a GitHub-hosted runner.
-
+  build:
+    runs-on: ubuntu-latest
     steps:
-      # Checkout the source from the `jekyll` branch.
-      - uses: actions/checkout@v2
-
-      # Invoke this action against the newly checked out source code.
-      - uses: meitar/jekyll-builder-for-github-pages-action@master
+      - uses: actions/checkout@v7
+      - uses: ruby/setup-ruby@v1
         with:
-          # Provide this action with your repository's `GH_PAGES_TOKEN`
-          # "Secret" variable. This should be the value of a personal
-          # access token granted, at a minimum, the `public_repo` and
-          # the `repo_deployment` scopes needed to deploy to GH Pages.
-          secret_gh_pages_api_token: ${{ secrets.GH_PAGES_TOKEN }}
-          post_build_commands: |
-            echo "Will add CNAME file to [ $JEKYLL_DATA_DIR ]"; \
-            echo -n "blog.fortkickass.io" > $JEKYLL_DATA_DIR/CNAME; \
-            echo "Listing files in JEKYLL_DATA_DIR [ $JEKYLL_DATA_DIR ]"; \
-            ls -ld $JEKYLL_DATA_DIR/*;
+          ruby-version: '3.4'
+          bundler-cache: true
+      - run: bundle exec jekyll build
+        env:
+          JEKYLL_ENV: production
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  # Needs Settings > Pages > Source set to "GitHub Actions".
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5
